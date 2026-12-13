@@ -1,0 +1,117 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.preprocessing import StandardScaler
+from sklearn.cluster import KMeans, AgglomerativeClustering
+from sklearn.metrics import silhouette_score
+from scipy.cluster.hierarchy import dendrogram, linkage
+
+
+"""# Install dependencies as needed:
+# pip install kagglehub[pandas-datasets]
+import kagglehub
+from kagglehub import KaggleDatasetAdapter
+
+# Set the path to the file you'd like to load
+file_path = ""
+
+# Load the latest version
+df = kagglehub.load_dataset(
+  KaggleDatasetAdapter.PANDAS,
+  "kyanyoga/sample-sales-data",
+  file_path,
+  # Provide any additional arguments like 
+  # sql_query or pandas_kwargs. See the 
+  # documenation for more information:
+  # https://github.com/Kaggle/kagglehub/blob/main/README.md#kaggledatasetadapterpandas
+)
+
+print("First 5 records:", df.head())"""
+from google.colab import files
+uploaded = files.upload()
+
+import pandas as pd
+
+df = pd.read_csv('sales_data_sample.csv')
+
+print('Initial Shape:', df.shape)
+display(df.head())
+
+df = pd.read_csv('sales_data_sample.csv', encoding='latin1')
+print('Dataset Shape:', df.shape)
+display(df.head())
+
+# Select meaningful numerical features for clustering
+features = ['QUANTITYORDERED', 'PRICEEACH', 'SALES', 'MSRP']
+X = df[features].dropna()
+
+print('\nSelected Features Summary:')
+display(X.describe().round(2))
+
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
+print('Features standardized! Shape:', X_scaled.shape)
+wcss = []
+k_values = range(1, 11)
+
+for k in k_values:
+    kmeans = KMeans(n_clusters=k, init='k-means++', random_state=42, n_init=10)
+    kmeans.fit(X_scaled)
+    wcss.append(kmeans.inertia_)
+
+# Plot the Elbow Curve
+plt.figure(figsize=(8, 4.5))
+plt.plot(k_values, wcss, marker='o', linestyle='-', color='#0369a1', linewidth=2)
+plt.title('Elbow Method for Optimal Number of Clusters (K)')
+plt.xlabel('Number of Clusters (K)')
+plt.ylabel('WCSS (Inertia)')
+plt.xticks(k_values)
+plt.grid(True, alpha=0.3)
+plt.show()
+
+print('Observe the "elbow" bend around K = 3 (matching Low, Medium, and High deal tiers).')
+optimal_k = 3
+kmeans_final = KMeans(n_clusters=optimal_k, init='k-means++', random_state=42, n_init=10)
+df['KMeans_Cluster'] = kmeans_final.fit_predict(X_scaled)
+
+sil_kmeans = silhouette_score(X_scaled, df['KMeans_Cluster'])
+print(f'K-Means Silhouette Score (K={optimal_k}): {sil_kmeans:.4f}')
+print('\nCluster Counts (K-Means):')
+print(df['KMeans_Cluster'].value_counts())
+
+print('\nCluster Mean Profiles (K-Means):')
+display(df.groupby('KMeans_Cluster')[features].mean().round(2))
+
+plt.figure(figsize=(10, 4.5))
+linked = linkage(X_scaled, method='ward')
+dendrogram(linked, truncate_mode='lastp', p=25, leaf_rotation=45, leaf_font_size=9)
+plt.title('Hierarchical Clustering Dendrogram (Ward Linkage)')
+plt.xlabel('Sample / Cluster Index')
+plt.ylabel('Euclidean Distance')
+plt.show()
+
+# Fit Agglomerative Hierarchical Clustering with 3 clusters
+hc = AgglomerativeClustering(n_clusters=optimal_k, metric='euclidean', linkage='ward')
+df['Hierarchical_Cluster'] = hc.fit_predict(X_scaled)
+
+sil_hc = silhouette_score(X_scaled, df['Hierarchical_Cluster'])
+print(f'Hierarchical Clustering Silhouette Score (K={optimal_k}): {sil_hc:.4f}')
+
+# Side-by-Side Cluster Visualization (Quantity Ordered vs. Total Sales)
+fig, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+
+sns.scatterplot(data=df, x='QUANTITYORDERED', y='SALES', hue='KMeans_Cluster', palette='viridis', s=70, ax=axes[0])
+axes[0].set_title('K-Means Clusters (Quantity vs. Sales)')
+
+sns.scatterplot(data=df, x='QUANTITYORDERED', y='SALES', hue='Hierarchical_Cluster', palette='Set1', s=70, ax=axes[1])
+axes[1].set_title('Hierarchical Clusters (Quantity vs. Sales)')
+
+plt.tight_layout()
+plt.show()
+
+
+
+
+
