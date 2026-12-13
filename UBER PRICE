@@ -1,0 +1,143 @@
+# Step 0: Import Libraries
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.ensemble import RandomForestRegressor
+from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
+
+from google.colab import files
+uploaded = files.upload()
+
+import pandas as pd
+
+df = pd.read_csv('uber.csv')
+
+print('Initial Shape:', df.shape)
+display(df.head())
+# Load dataset (upload uber.csv to Colab files first)
+df = pd.read_csv('uber.csv')
+print('Initial Shape:', df.shape)
+display(df.head())
+
+# Drop unnecessary identifier columns
+df.drop(columns=['Unnamed: 0', 'key'], inplace=True, errors='ignore')
+
+# Check and drop missing values
+print('\nMissing values before cleaning:\n', df.isnull().sum())
+df.dropna(inplace=True)
+
+# Convert pickup_datetime and extract useful features
+df['pickup_datetime'] = pd.to_datetime(df['pickup_datetime'], errors='coerce')
+df['hour'] = df['pickup_datetime'].dt.hour
+df['day'] = df['pickup_datetime'].dt.day
+df['month'] = df['pickup_datetime'].dt.month
+df['year'] = df['pickup_datetime'].dt.year
+df['day_of_week'] = df['pickup_datetime'].dt.dayofweek
+df.drop(columns=['pickup_datetime'], inplace=True)
+
+# Calculate Haversine distance (in km) between pickup and dropoff
+def haversine_distance(lat1, lon1, lat2, lon2):
+    R = 6371.0  # Earth radius in km
+    phi1, phi2 = np.radians(lat1), np.radians(lat2)
+    dphi = np.radians(lat2 - lat1)
+    dlambda = np.radians(lon2 - lon1)
+    a = np.sin(dphi / 2)**2 + np.cos(phi1) * np.cos(phi2) * np.sin(dlambda / 2)**2
+    return 2 * R * np.arctan2(np.sqrt(a), np.sqrt(1 - a))
+
+df['distance_km'] = haversine_distance(
+    df['pickup_latitude'], df['pickup_longitude'],
+    df['dropoff_latitude'], df['dropoff_longitude']
+)
+
+# Visualize outliers using boxplots
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+sns.boxplot(x=df['fare_amount'], ax=axes[0]).set_title('Fare Amount (Before Outlier Removal)')
+sns.boxplot(x=df['distance_km'], ax=axes[1]).set_title('Distance in km (Before Outlier Removal)')
+plt.tight_layout()
+plt.show()
+
+# Remove invalid domain values (negative/zero fares, invalid coordinates, impossible passengers)
+df = df[
+    (df['fare_amount'] > 0) &
+    (df['passenger_count'].between(1, 6)) &
+    (df['pickup_latitude'].between(-90, 90)) &
+    (df['dropoff_latitude'].between(-90, 90)) &
+    (df['pickup_longitude'].between(-180, 180)) &
+    (df['dropoff_longitude'].between(-180, 180)) &
+    (df['distance_km'] > 0)
+]
+
+# Remove statistical outliers using the IQR method on fare_amount and distance_km
+for col in ['fare_amount', 'distance_km']:
+    Q1 = df[col].quantile(0.25)
+    Q3 = df[col].quantile(0.75)
+    IQR = Q3 - Q1
+    lower = Q1 - 1.5 * IQR
+    upper = Q3 + 1.5 * IQR
+    df = df[(df[col] >= lower) & (df[col] <= upper)]
+
+print('Shape after removing outliers:', df.shape)
+
+# Visualize after outlier removal
+fig, axes = plt.subplots(1, 2, figsize=(12, 4))
+sns.boxplot(x=df['fare_amount'], ax=axes[0]).set_title('Fare Amount (After Outlier Removal)')
+sns.boxplot(x=df['distance_km'], ax=axes[1]).set_title('Distance in km (After Outlier Removal)')
+plt.tight_layout()
+plt.show()
+
+# Compute and plot the correlation matrix
+corr_matrix = df.corr()
+print('Correlation with fare_amount:\n', corr_matrix['fare_amount'].sort_values(ascending=False))
+
+plt.figure(figsize=(10, 7))
+sns.heatmap(corr_matrix, annot=True, fmt='.2f', cmap='coolwarm', linewidths=0.5)
+plt.title('Feature Correlation Heatmap')
+plt.show()
+# Split features (X) and target (y)
+X = df.drop(columns=['fare_amount'])
+y = df['fare_amount']
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+# 1. Linear Regression Model
+lr_model = LinearRegression()
+lr_model.fit(X_train, y_train)
+y_pred_lr = lr_model.predict(X_test)
+
+# 2. Random Forest Regression Model
+rf_model = RandomForestRegressor(n_estimators=100, random_state=42, n_jobs=-1)
+rf_model.fit(X_train, y_train)
+y_pred_rf = rf_model.predict(X_test)
+
+print('Models trained successfully!')
+def evaluate_model(name, y_true, y_pred):
+    r2 = r2_score(y_true, y_pred)
+    rmse = np.sqrt(mean_squared_error(y_true, y_pred))
+    mae = mean_absolute_error(y_true, y_pred)
+    return {'Model': name, 'R2 Score': round(r2, 4), 'RMSE': round(rmse, 4), 'MAE': round(mae, 4)}
+
+results = pd.DataFrame([
+    evaluate_model('Linear Regression', y_test, y_pred_lr),
+    evaluate_model('Random Forest Regression', y_test, y_pred_rf)
+])
+
+display(results)
+
+# Visual Comparison
+fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+sns.barplot(x='Model', y='R2 Score', data=results, ax=axes[0], palette='viridis')
+axes[0].set_title('R2 Score Comparison (Higher is Better)')
+axes[0].set_ylim(0, 1)
+
+sns.barplot(x='Model', y='RMSE', data=results, ax=axes[1], palette='magma')
+axes[1].set_title('RMSE Comparison (Lower is Better)')
+plt.tight_layout()
+plt.show()
+print('\nShape after pre-processing:', df.shape)
+display(df.head())
