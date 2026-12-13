@@ -1,0 +1,101 @@
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import seaborn as sns
+
+from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import StandardScaler
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.metrics import (
+    confusion_matrix, accuracy_score, precision_score,
+    recall_score, classification_report
+)
+
+from google.colab import files
+uploaded = files.upload()
+
+import pandas as pd
+
+df = pd.read_csv('diabetes.csv')
+
+print('Initial Shape:', df.shape)
+display(df.head())
+df = pd.read_csv('diabetes.csv')
+print('Dataset Shape:', df.shape)
+display(df.head())
+
+# Check explicit nulls
+print('\nMissing values:\n', df.isnull().sum())
+
+# Replace biologically impossible 0 values in medical columns with median
+zero_invalid_cols = ['Glucose', 'BloodPressure', 'SkinThickness', 'Insulin', 'BMI']
+for col in zero_invalid_cols:
+    df[col] = df[col].replace(0, np.nan)
+    df[col] = df[col].fillna(df[col].median())
+
+print('\nTarget Outcome Distribution (0 = Non-Diabetic, 1 = Diabetic):')
+print(df['Outcome'].value_counts())
+
+X = df.drop(columns=['Outcome'])
+y = df['Outcome']
+
+# 80% Train, 20% Test (stratified)
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42, stratify=y
+)
+
+# Standardize features (crucial for Euclidean distance in KNN)
+scaler = StandardScaler()
+X_train_scaled = scaler.fit_transform(X_train)
+X_test_scaled = scaler.transform(X_test)
+
+print('Training samples:', X_train_scaled.shape[0], '| Testing samples:', X_test_scaled.shape[0])
+
+knn = KNeighborsClassifier(n_neighbors=5, metric='euclidean')
+knn.fit(X_train_scaled, y_train)
+
+# Predict on test set
+y_pred = knn.predict(X_test_scaled)
+print('KNN model trained and predictions generated!')
+cm = confusion_matrix(y_test, y_pred)
+acc = accuracy_score(y_test, y_pred)
+error_rate = 1 - acc
+prec = precision_score(y_test, y_pred, zero_division=0)
+rec = recall_score(y_test, y_pred, zero_division=0)
+
+print('Confusion Matrix:\n', cm)
+print(f'\nAccuracy   : {acc:.4f} ({acc*100:.2f}%)')
+print(f'Error Rate : {error_rate:.4f} ({error_rate*100:.2f}%)')
+print(f'Precision  : {prec:.4f}')
+print(f'Recall     : {rec:.4f}')
+
+print('\n--- Full Classification Report ---')
+print(classification_report(y_test, y_pred, target_names=['Non-Diabetic (0)', 'Diabetic (1)']))
+
+# Plot Confusion Matrix and Error Rate vs. K
+fig, axes = plt.subplots(1, 2, figsize=(12, 4.2))
+
+sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', cbar=False, ax=axes[0],
+            xticklabels=['Non-Diabetic (0)', 'Diabetic (1)'],
+            yticklabels=['Non-Diabetic (0)', 'Diabetic (1)'])
+axes[0].set_title('KNN Confusion Matrix (k=5)')
+axes[0].set_xlabel('Predicted Outcome')
+axes[0].set_ylabel('Actual Outcome')
+
+# Elbow check for Error Rate across k = 1 to 15
+k_range = range(1, min(16, len(X_train_scaled)))
+error_rates = []
+for k in k_range:
+    model_k = KNeighborsClassifier(n_neighbors=k)
+    model_k.fit(X_train_scaled, y_train)
+    pred_k = model_k.predict(X_test_scaled)
+    error_rates.append(1 - accuracy_score(y_test, pred_k))
+
+axes[1].plot(list(k_range), error_rates, marker='o', linestyle='--', color='crimson')
+axes[1].set_title('Error Rate vs. K Value')
+axes[1].set_xlabel('Number of Neighbors (K)')
+axes[1].set_ylabel('Error Rate')
+axes[1].grid(True, alpha=0.3)
+
+plt.tight_layout()
+plt.show()
